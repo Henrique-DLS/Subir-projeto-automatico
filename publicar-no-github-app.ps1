@@ -189,24 +189,226 @@ function Resolve-ProjectDirectory {
 function Get-ProjectVersionInfo {
     param([string]$ProjectPath)
 
-    $versionPath = Join-Path $ProjectPath $script:VersionFileName
-    $currentVersion = $null
-
-    if (Test-Path -LiteralPath $versionPath) {
-        $currentVersion = [System.IO.File]::ReadAllText($versionPath).Trim()
-        if (-not $currentVersion) {
-            throw "O arquivo VERSION esta vazio."
-        }
+    $repositoryRootResult = Invoke-Git -ProjectPath $ProjectPath -Arguments @("rev-parse", "--show-toplevel")
+    $repositoryRoot = if ($repositoryRootResult.ExitCode -eq 0 -and $repositoryRootResult.Output) {
+        [System.IO.Path]::GetFullPath($repositoryRootResult.Output)
     } else {
-        $committedVersion = Invoke-Git -ProjectPath $ProjectPath -Arguments @("show", "HEAD:VERSION")
-        if ($committedVersion.ExitCode -eq 0 -and $committedVersion.Output) {
-            $currentVersion = $committedVersion.Output.Trim()
+        $ProjectPath
+    }
+    $candidateRoots = @($ProjectPath, $repositoryRoot) | Select-Object -Unique
+
+    foreach ($root in $candidateRoots) {
+        foreach ($manifestName in @("package.json", "composer.json")) {
+            $manifestPath = Join-Path $root $manifestName
+            if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+                continue
+            }
+
+            try {
+                $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) |
+                    ConvertFrom-Json -ErrorAction Stop
+            } catch {
+                throw "Nao foi possivel ler a versao em $manifestName`: $($_.Exception.Message)"
+            }
+            $versionProperty = $manifest.PSObject.Properties |
+                Where-Object { $_.Name -ieq "version" } |
+                Select-Object -First 1
+            if ($versionProperty -and -not [string]::IsNullOrWhiteSpace([string]$versionProperty.Value)) {
+                return [pscustomobject]@{
+                    Current = ([string]$versionProperty.Value).Trim()
+                    Source = $manifestName
+                    Path = $manifestPath
+                    Format = "Json"
+                    Property = "version"
+                    Section = ""
+                    RepositoryRoot = $repositoryRoot
+                }
+            }
+        }
+
+        foreach ($tomlSource in @(
+            @{ Name = "pyproject.toml"; Sections = @("project", "tool.poetry") },
+            @{ Name = "Cargo.toml"; Sections = @("package") }
+        )) {
+            $tomlPath = Join-Path $root $tomlSource.Name
+            if (-not (Test-Path -LiteralPath $tomlPath -PathType Leaf)) {
+                continue
+            }
+
+            $section = ""
+            foreach ($line in [System.IO.File]::ReadAllLines($tomlPath)) {
+                $sectionMatch = [regex]::Match($line, '^\s*\[(?<section>[^\]]+)\]')
+                if ($sectionMatch.Success) {
+                    $section = $sectionMatch.Groups["section"].Value.Trim()
+                    continue
+                }
+                if ($tomlSource.Sections -notcontains $section) {
+                    continue
+                }
+
+                $versionMatch = [regex]::Match($line, '^\s*version\s*=\s*"(?<version>[^"]+)"')
+                if (-not $versionMatch.Success) {
+                    $versionMatch = [regex]::Match($line, "^\s*version\s*=\s*'(?<version>[^']+)'")
+                }
+                if ($versionMatch.Success) {
+                    return [pscustomobject]@{
+                        Current = $versionMatch.Groups["version"].Value
+                        Source = $tomlSource.Name
+                        Path = $tomlPath
+                        Format = "Toml"
+                        Property = "version"
+                        Section = $section
+                        RepositoryRoot = $repositoryRoot
+                    }
+                }
+            }
+        }
+
+        $projectFile = Get-ChildItem -LiteralPath $root -Filter "*.csproj" -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($projectFile) {
+            $projectFileText = [System.IO.File]::ReadAllText($projectFile.FullName, [System.Text.Encoding]::UTF8)
+            $projectVersion = [regex]::Match(
+                $projectFileText,
+                '(?is)<(?<tag>Version|VersionPrefix)\s*>(?<version>[^<]+)</\k<tag>\s*>'
+            )
+            if ($projectVersion.Success) {
+                return [pscustomobject]@{
+                    Current = $projectVersion.Groups["version"].Value.Trim()
+                    Source = $projectFile.Name
+                    Path = $projectFile.FullName
+                    Format = "Xml"
+                    Property = $projectVersion.Groups["tag"].Value
+                    Section = ""
+                    RepositoryRoot = $repositoryRoot
+                }
+            }
+        }
+    }
+
+    foreach ($root in $candidateRoots) {
+        $versionPath = Join-Path $root $script:VersionFileName
+        if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
+            $currentVersion = [System.IO.File]::ReadAllText($versionPath).Trim()
+            if (-not $currentVersion) {
+                throw "O arquivo VERSION esta vazio."
+            }
+            return [pscustomobject]@{
+                Current = $currentVersion
+                Source = $script:VersionFileName
+                Path = $versionPath
+                Format = "Text"
+                Property = ""
+                Section = ""
+                RepositoryRoot = $repositoryRoot
+            }
+        }
+    }
+
+    $committedVersion = Invoke-Git -ProjectPath $repositoryRoot -Arguments @("show", "HEAD:VERSION")
+    if ($committedVersion.ExitCode -eq 0 -and $committedVersion.Output) {
+        return [pscustomobject]@{
+            Current = $committedVersion.Output.Trim()
+            Source = $script:VersionFileName
+            Path = (Join-Path $repositoryRoot $script:VersionFileName)
+            Format = "Text"
+            Property = ""
+            Section = ""
+            RepositoryRoot = $repositoryRoot
         }
     }
 
     return [pscustomobject]@{
-        Current = $currentVersion
+        Current = $null
+        Source = $script:VersionFileName
+        Path = (Join-Path $repositoryRoot $script:VersionFileName)
+        Format = "Text"
+        Property = ""
+        Section = ""
+        RepositoryRoot = $repositoryRoot
     }
+}
+
+function Set-ProjectVersion {
+    param(
+        [pscustomobject]$VersionInfo,
+        [string]$Version
+    )
+
+    $path = $VersionInfo.Path
+    $updatedContent = $null
+
+    switch ($VersionInfo.Format) {
+        "Json" {
+            $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+            $match = [regex]::Match($content, '(?i)("version"\s*:\s*")[^"]*(")')
+            if (-not $match.Success) {
+                throw "Nao foi possivel localizar o campo version em $($VersionInfo.Source)."
+            }
+            $updatedContent = $content.Substring(0, $match.Index) +
+                $match.Groups[1].Value + $Version + $match.Groups[2].Value +
+                $content.Substring($match.Index + $match.Length)
+        }
+        "Toml" {
+            $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+            $newline = if ($content.Contains("`r`n")) { "`r`n" } elseif ($content.Contains("`r")) { "`r" } else { "`n" }
+            $lines = [regex]::Split($content, "\r\n|\n|\r")
+            $section = ""
+            $found = $false
+            for ($index = 0; $index -lt $lines.Length; $index++) {
+                $sectionMatch = [regex]::Match($lines[$index], '^\s*\[(?<section>[^\]]+)\]')
+                if ($sectionMatch.Success) {
+                    $section = $sectionMatch.Groups["section"].Value.Trim()
+                    continue
+                }
+                if ($section -ne $VersionInfo.Section) {
+                    continue
+                }
+
+                $match = [regex]::Match(
+                    $lines[$index],
+                    '^(?<prefix>\s*version\s*=\s*")(?<old>[^"]*)(?<suffix>".*)$'
+                )
+                if (-not $match.Success) {
+                    $match = [regex]::Match(
+                        $lines[$index],
+                        "^(?<prefix>\s*version\s*=\s*')(?<old>[^']*)(?<suffix>'.*)$"
+                    )
+                }
+                if ($match.Success) {
+                    $lines[$index] = $match.Groups["prefix"].Value + $Version + $match.Groups["suffix"].Value
+                    $found = $true
+                    break
+                }
+            }
+            if (-not $found) {
+                throw "Nao foi possivel atualizar a versao em $($VersionInfo.Source)."
+            }
+            $updatedContent = [string]::Join($newline, $lines)
+        }
+        "Xml" {
+            $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+            $tag = [regex]::Escape($VersionInfo.Property)
+            $match = [regex]::Match($content, "(?is)(<$tag\s*>)[^<]*(</$tag\s*>)")
+            if (-not $match.Success) {
+                throw "Nao foi possivel atualizar a versao em $($VersionInfo.Source)."
+            }
+            $updatedContent = $content.Substring(0, $match.Index) +
+                $match.Groups[1].Value + $Version + $match.Groups[2].Value +
+                $content.Substring($match.Index + $match.Length)
+        }
+        default {
+            [System.IO.File]::WriteAllText(
+                $path,
+                "$Version`r`n",
+                [System.Text.Encoding]::ASCII
+            )
+            return
+        }
+    }
+
+    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($path, $updatedContent, $utf8WithoutBom)
 }
 
 function Get-GitIdentity {
@@ -319,8 +521,8 @@ function Publish-Project {
 
     if (-not $branch) { throw "Informe o nome do ramo." }
     if (-not $message) { $message = "Atualizacao do projeto" }
-    if ($requestedVersion -and $requestedVersion -notmatch '^(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') {
-        throw "A versao precisa seguir o formato 1 ou 1.1."
+    if ($requestedVersion -and $requestedVersion -notmatch '^(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}$') {
+        throw "A versao precisa seguir o formato 1, 1.1 ou 1.1.1."
     }
     $branchCheck = Invoke-Git -ProjectPath $projectPath -Arguments @("check-ref-format", "--branch", $branch)
     if ($branchCheck.ExitCode -ne 0) { throw "O nome do ramo informado e invalido." }
@@ -365,16 +567,18 @@ function Publish-Project {
         }
     }
 
+    $versionInfo = $null
     if ($requestedVersion) {
-        $versionPath = Join-Path $projectPath $script:VersionFileName
-        [System.IO.File]::WriteAllText(
-            $versionPath,
-            "$requestedVersion`r`n",
-            [System.Text.Encoding]::ASCII
-        )
+        $versionInfo = Get-ProjectVersionInfo $projectPath
+        Set-ProjectVersion -VersionInfo $versionInfo -Version $requestedVersion
     }
 
     [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("add", "-A"))
+    if ($requestedVersion) {
+        $versionDirectory = Split-Path -Parent $versionInfo.Path
+        $versionFile = Split-Path -Leaf $versionInfo.Path
+        [void](Invoke-GitChecked -ProjectPath $versionDirectory -Arguments @("add", "--", $versionFile))
+    }
     $stagedDiff = Invoke-Git -ProjectPath $projectPath -Arguments @("diff", "--cached", "--quiet")
     $versionUsed = $null
 
@@ -382,7 +586,6 @@ function Publish-Project {
         $commitMessage = $message
         if ($requestedVersion) {
             $versionUsed = $requestedVersion
-            [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("add", "--", $script:VersionFileName))
             $commitMessage = "v$versionUsed - $message"
         }
         [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("commit", "-m", $commitMessage))
@@ -511,22 +714,33 @@ $messageText.Size = New-Object System.Drawing.Size(590, 24)
 $messageText.Text = "Atualizacao do projeto"
 $messageText.Anchor = "Top, Left, Right"
 
+$currentVersionLabel = New-Object System.Windows.Forms.Label
+$currentVersionLabel.Text = "Versao atual:"
+$currentVersionLabel.Location = New-Object System.Drawing.Point(20, 248)
+$currentVersionLabel.Size = New-Object System.Drawing.Size(120, 22)
+
+$currentVersionText = New-Object System.Windows.Forms.TextBox
+$currentVersionText.Location = New-Object System.Drawing.Point(140, 245)
+$currentVersionText.Size = New-Object System.Drawing.Size(590, 24)
+$currentVersionText.ReadOnly = $true
+$currentVersionText.Anchor = "Top, Left, Right"
+
 $versionLabel = New-Object System.Windows.Forms.Label
-$versionLabel.Text = "Versao (opcional):"
-$versionLabel.Location = New-Object System.Drawing.Point(20, 248)
-$versionLabel.Size = New-Object System.Drawing.Size(120, 22)
+$versionLabel.Text = "Nova versao (opcional):"
+$versionLabel.Location = New-Object System.Drawing.Point(20, 286)
+$versionLabel.Size = New-Object System.Drawing.Size(145, 22)
 
 $versionText = New-Object System.Windows.Forms.TextBox
-$versionText.Location = New-Object System.Drawing.Point(140, 245)
-$versionText.Size = New-Object System.Drawing.Size(590, 24)
+$versionText.Location = New-Object System.Drawing.Point(170, 283)
+$versionText.Size = New-Object System.Drawing.Size(560, 24)
 $versionText.Anchor = "Top, Left, Right"
 
 $statusBox = New-Object System.Windows.Forms.TextBox
 $statusBox.Multiline = $true
 $statusBox.ReadOnly = $true
 $statusBox.ScrollBars = "Vertical"
-$statusBox.Location = New-Object System.Drawing.Point(20, 285)
-$statusBox.Size = New-Object System.Drawing.Size(710, 265)
+$statusBox.Location = New-Object System.Drawing.Point(20, 323)
+$statusBox.Size = New-Object System.Drawing.Size(710, 227)
 $statusBox.Anchor = "Top, Bottom, Left, Right"
 $statusBox.Font = New-Object System.Drawing.Font("Consolas", 9)
 
@@ -535,6 +749,12 @@ $reviewButton.Text = "Revisar alteracoes"
 $reviewButton.Location = New-Object System.Drawing.Point(20, 565)
 $reviewButton.Size = New-Object System.Drawing.Size(150, 32)
 $reviewButton.Anchor = "Bottom, Left"
+
+$clearButton = New-Object System.Windows.Forms.Button
+$clearButton.Text = "Limpar logs"
+$clearButton.Location = New-Object System.Drawing.Point(250, 565)
+$clearButton.Size = New-Object System.Drawing.Size(150, 32)
+$clearButton.Anchor = "Bottom, Left"
 
 $publishButton = New-Object System.Windows.Forms.Button
 $publishButton.Text = "Adicionar e publicar"
@@ -549,8 +769,9 @@ $form.Controls.AddRange(@(
     $nameLabel, $nameText,
     $emailLabel, $emailText,
     $messageLabel, $messageText,
+    $currentVersionLabel, $currentVersionText,
     $versionLabel, $versionText,
-    $statusBox, $reviewButton, $publishButton
+    $statusBox, $reviewButton, $clearButton, $publishButton
 ))
 
 function Add-Status {
@@ -569,6 +790,11 @@ function Load-ProjectDetails {
     $branchText.Text = $info.Branch
     $nameText.Text = $info.Name
     $emailText.Text = $info.Email
+    if ($info.Version.Current) {
+        $currentVersionText.Text = "$($info.Version.Current) ($($info.Version.Source))"
+    } else {
+        $currentVersionText.Text = "Nao encontrada"
+    }
 
     $statusBox.Clear()
     Add-Status "Projeto: $($info.ProjectPath)"
@@ -578,7 +804,7 @@ function Load-ProjectDetails {
         Add-Status "Pasta ainda nao possui repositorio Git."
     }
     if ($info.Version.Current) {
-        Add-Status "Versao atual: $($info.Version.Current)"
+        Add-Status "Versao atual: $($info.Version.Current) ($($info.Version.Source))"
     } else {
         Add-Status "Nenhuma versao definida."
     }
@@ -600,6 +826,7 @@ if (-not $script:GitPath) {
 $identity = Get-GitIdentity
 $nameText.Text = $identity.Name
 $emailText.Text = $identity.Email
+$currentVersionText.Text = "Selecione um projeto"
 $statusBox.Text = "Selecione a pasta do projeto para comecar."
 
 $browseButton.Add_Click({
@@ -617,14 +844,19 @@ $browseButton.Add_Click({
     }
 })
 
-$projectText.Add_Leave({
-    if ($projectText.Text) {
+$projectText.Add_KeyDown({
+    if ($_.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+        $_.SuppressKeyPress = $true
         try {
             Load-ProjectDetails
         } catch {
             Add-Status ("ERRO: " + $_.Exception.Message)
         }
     }
+})
+
+$clearButton.Add_Click({
+    $statusBox.Clear()
 })
 
 $reviewButton.Add_Click({
@@ -648,8 +880,8 @@ $publishButton.Add_Click({
 
     try {
         $projectPath = Resolve-ProjectDirectory $projectPath
-        if ($version -and $version -notmatch '^(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') {
-            throw "A versao precisa seguir o formato 1 ou 1.1."
+        if ($version -and $version -notmatch '^(0|[1-9]\d*)(\.(0|[1-9]\d*)){0,2}$') {
+            throw "A versao precisa seguir o formato 1, 1.1 ou 1.1.1."
         }
         if ($remoteUrl) {
             Test-RemoteUrl $remoteUrl
@@ -687,6 +919,8 @@ $publishButton.Add_Click({
 
         if ($result.Version) {
             Add-Status "Versao publicada: $($result.Version)"
+            $updatedVersionInfo = Get-ProjectVersionInfo $projectPath
+            $currentVersionText.Text = "$($result.Version) ($($updatedVersionInfo.Source))"
         }
         if ($result.Output) {
             Add-Status $result.Output
