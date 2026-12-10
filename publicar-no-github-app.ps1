@@ -679,146 +679,286 @@ if ($env:GIT_PUBLISHER_CORE_ONLY -eq "1") {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Assistente GitHub"
-$form.Size = New-Object System.Drawing.Size(940, 650)
+$form.Size = New-Object System.Drawing.Size(1120, 710)
 $form.StartPosition = "CenterScreen"
-$form.MinimumSize = New-Object System.Drawing.Size(700, 600)
+$form.MinimumSize = New-Object System.Drawing.Size(1000, 650)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$form.FormBorderStyle = "None"
+$form.ControlBox = $false
+
+$titleBar = New-Object System.Windows.Forms.Panel
+$titleBar.Size = New-Object System.Drawing.Size(1120, 36)
+$titleBar.BackColor = [System.Drawing.Color]::FromArgb(5, 15, 26)
+$titleBar.Anchor = "Top, Left, Right"
+
+$titleIcon = New-Object System.Windows.Forms.Label
+$titleIcon.Text = "GH"
+$titleIcon.Location = New-Object System.Drawing.Point(12, 7)
+$titleIcon.Size = New-Object System.Drawing.Size(24, 22)
+$titleIcon.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+$titleIcon.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9)
+$titleIcon.TextAlign = "MiddleCenter"
+$titleIcon.BackColor = [System.Drawing.Color]::Transparent
+
+$titleLabel = New-Object System.Windows.Forms.Label
+$titleLabel.Text = "Assistente GitHub"
+$titleLabel.Location = New-Object System.Drawing.Point(42, 7)
+$titleLabel.Size = New-Object System.Drawing.Size(180, 22)
+$titleLabel.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+$titleLabel.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+$titleLabel.BackColor = [System.Drawing.Color]::Transparent
+
+$minimizeButton = New-Object System.Windows.Forms.Button
+$minimizeButton.Text = "_"
+$minimizeButton.Location = New-Object System.Drawing.Point(1025, 4)
+$minimizeButton.Size = New-Object System.Drawing.Size(26, 26)
+$minimizeButton.Anchor = "Top, Right"
+
+$maximizeButton = New-Object System.Windows.Forms.Button
+$maximizeButton.Text = "[]"
+$maximizeButton.Location = New-Object System.Drawing.Point(1055, 4)
+$maximizeButton.Size = New-Object System.Drawing.Size(26, 26)
+$maximizeButton.Anchor = "Top, Right"
+
+$closeButton = New-Object System.Windows.Forms.Button
+$closeButton.Text = "X"
+$closeButton.Location = New-Object System.Drawing.Point(1085, 4)
+$closeButton.Size = New-Object System.Drawing.Size(26, 26)
+$closeButton.Anchor = "Top, Right"
+
+foreach ($windowButton in @($minimizeButton, $maximizeButton, $closeButton)) {
+    $windowButton.FlatStyle = "Flat"
+    $windowButton.FlatAppearance.BorderSize = 0
+    $windowButton.BackColor = [System.Drawing.Color]::Transparent
+    $windowButton.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+    $windowButton.Font = New-Object System.Drawing.Font("Segoe UI", 11)
+    $windowButton.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $windowButton.UseVisualStyleBackColor = $false
+    $windowButton.Add_MouseEnter({
+        $this.BackColor = [System.Drawing.Color]::FromArgb(27, 66, 82)
+    })
+    $windowButton.Add_MouseLeave({
+        $this.BackColor = [System.Drawing.Color]::Transparent
+    })
+}
+$closeButton.Add_MouseEnter({
+    $this.BackColor = [System.Drawing.Color]::FromArgb(174, 54, 62)
+})
+
+$titleBar.Controls.AddRange(@(
+    $titleIcon, $titleLabel,
+    $minimizeButton, $maximizeButton, $closeButton
+))
+
+$sidebarPanel = New-Object System.Windows.Forms.Panel
+$sidebarPanel.Location = New-Object System.Drawing.Point(0, 36)
+$sidebarPanel.Size = New-Object System.Drawing.Size(170, 674)
+$sidebarPanel.BackColor = [System.Drawing.Color]::FromArgb(7, 27, 45)
+$sidebarPanel.Anchor = "Top, Bottom, Left"
+
+$sidebarLogo = New-Object System.Windows.Forms.Label
+$sidebarLogo.Text = "GH"
+$sidebarLogo.Location = New-Object System.Drawing.Point(40, 68)
+$sidebarLogo.Size = New-Object System.Drawing.Size(90, 90)
+$sidebarLogo.ForeColor = [System.Drawing.Color]::FromArgb(8, 34, 49)
+$sidebarLogo.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 23)
+$sidebarLogo.TextAlign = "MiddleCenter"
+$sidebarLogo.BackColor = [System.Drawing.Color]::Transparent
+$sidebarLogo.Add_Paint({
+    $graphics = $_.Graphics
+    $graphics.SmoothingMode = "AntiAlias"
+    $rectangle = $this.ClientRectangle
+    $rectangle.Inflate(-4, -4)
+    $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(232, 248, 252))
+    try {
+        $graphics.FillEllipse($brush, $rectangle)
+        $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor
+            [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor
+            [System.Windows.Forms.TextFormatFlags]::NoPrefix
+        [System.Windows.Forms.TextRenderer]::DrawText(
+            $graphics,
+            $this.Text,
+            $this.Font,
+            $this.ClientRectangle,
+            $this.ForeColor,
+            $flags
+        )
+    } finally {
+        $brush.Dispose()
+    }
+})
+
+$sidebarTitle = New-Object System.Windows.Forms.Label
+$sidebarTitle.Text = "Assistente`nGitHub"
+$sidebarTitle.Location = New-Object System.Drawing.Point(15, 175)
+$sidebarTitle.Size = New-Object System.Drawing.Size(140, 56)
+$sidebarTitle.ForeColor = [System.Drawing.Color]::FromArgb(225, 248, 255)
+$sidebarTitle.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 18)
+$sidebarTitle.TextAlign = "MiddleCenter"
+$sidebarTitle.BackColor = [System.Drawing.Color]::Transparent
+
+$sidebarUploadButton = New-Object System.Windows.Forms.Button
+$sidebarUploadButton.Text = "Subir projeto"
+$sidebarUploadButton.Location = New-Object System.Drawing.Point(20, 250)
+$sidebarUploadButton.Size = New-Object System.Drawing.Size(130, 44)
+
+$sidebarProjectButton = New-Object System.Windows.Forms.Button
+$sidebarProjectButton.Text = ">>  Projeto"
+$sidebarProjectButton.Location = New-Object System.Drawing.Point(20, 304)
+$sidebarProjectButton.Size = New-Object System.Drawing.Size(130, 44)
+
+$sidebarSettingsButton = New-Object System.Windows.Forms.Button
+$sidebarSettingsButton.Text = "[*]  Configuracoes"
+$sidebarSettingsButton.Location = New-Object System.Drawing.Point(20, 358)
+$sidebarSettingsButton.Size = New-Object System.Drawing.Size(130, 44)
+
+$sidebarAboutButton = New-Object System.Windows.Forms.Button
+$sidebarAboutButton.Text = "[i]  Sobre"
+$sidebarAboutButton.Location = New-Object System.Drawing.Point(20, 412)
+$sidebarAboutButton.Size = New-Object System.Drawing.Size(130, 44)
+
+$sidebarPanel.Controls.AddRange(@(
+    $sidebarLogo, $sidebarTitle,
+    $sidebarUploadButton, $sidebarProjectButton,
+    $sidebarSettingsButton, $sidebarAboutButton
+))
 
 $projectLabel = New-Object System.Windows.Forms.Label
 $projectLabel.Text = "Pasta do projeto:"
-$projectLabel.Location = New-Object System.Drawing.Point(20, 20)
-$projectLabel.Size = New-Object System.Drawing.Size(120, 22)
+$projectLabel.Location = New-Object System.Drawing.Point(188, 72)
+$projectLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $projectText = New-Object System.Windows.Forms.TextBox
-$projectText.Location = New-Object System.Drawing.Point(140, 17)
-$projectText.Size = New-Object System.Drawing.Size(470, 24)
+$projectText.Location = New-Object System.Drawing.Point(335, 70)
+$projectText.Size = New-Object System.Drawing.Size(580, 24)
 $projectText.Anchor = "Top, Left, Right"
 
 $browseButton = New-Object System.Windows.Forms.Button
 $browseButton.Text = "Selecionar..."
-$browseButton.Location = New-Object System.Drawing.Point(620, 15)
-$browseButton.Size = New-Object System.Drawing.Size(110, 28)
+$browseButton.Location = New-Object System.Drawing.Point(935, 68)
+$browseButton.Size = New-Object System.Drawing.Size(160, 28)
 $browseButton.Anchor = "Top, Right"
 
 $remoteLabel = New-Object System.Windows.Forms.Label
 $remoteLabel.Text = "URL do GitHub:"
-$remoteLabel.Location = New-Object System.Drawing.Point(20, 58)
-$remoteLabel.Size = New-Object System.Drawing.Size(120, 22)
+$remoteLabel.Location = New-Object System.Drawing.Point(188, 112)
+$remoteLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $remoteText = New-Object System.Windows.Forms.TextBox
-$remoteText.Location = New-Object System.Drawing.Point(140, 55)
-$remoteText.Size = New-Object System.Drawing.Size(590, 24)
+$remoteText.Location = New-Object System.Drawing.Point(335, 110)
+$remoteText.Size = New-Object System.Drawing.Size(760, 24)
 $remoteText.Anchor = "Top, Left, Right"
 
 $branchLabel = New-Object System.Windows.Forms.Label
 $branchLabel.Text = "Ramo:"
-$branchLabel.Location = New-Object System.Drawing.Point(20, 96)
-$branchLabel.Size = New-Object System.Drawing.Size(120, 22)
+$branchLabel.Location = New-Object System.Drawing.Point(188, 162)
+$branchLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $branchText = New-Object System.Windows.Forms.TextBox
-$branchText.Location = New-Object System.Drawing.Point(140, 93)
-$branchText.Size = New-Object System.Drawing.Size(590, 24)
+$branchText.Location = New-Object System.Drawing.Point(335, 160)
+$branchText.Size = New-Object System.Drawing.Size(760, 24)
 $branchText.Text = "main"
 $branchText.Anchor = "Top, Left, Right"
 
 $nameLabel = New-Object System.Windows.Forms.Label
 $nameLabel.Text = "Nome do Git:"
-$nameLabel.Location = New-Object System.Drawing.Point(20, 134)
-$nameLabel.Size = New-Object System.Drawing.Size(120, 22)
+$nameLabel.Location = New-Object System.Drawing.Point(188, 212)
+$nameLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $nameText = New-Object System.Windows.Forms.TextBox
-$nameText.Location = New-Object System.Drawing.Point(140, 131)
-$nameText.Size = New-Object System.Drawing.Size(590, 24)
+$nameText.Location = New-Object System.Drawing.Point(335, 210)
+$nameText.Size = New-Object System.Drawing.Size(760, 24)
 $nameText.Anchor = "Top, Left, Right"
 
 $emailLabel = New-Object System.Windows.Forms.Label
 $emailLabel.Text = "Email do Git:"
-$emailLabel.Location = New-Object System.Drawing.Point(20, 172)
-$emailLabel.Size = New-Object System.Drawing.Size(120, 22)
+$emailLabel.Location = New-Object System.Drawing.Point(188, 262)
+$emailLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $emailText = New-Object System.Windows.Forms.TextBox
-$emailText.Location = New-Object System.Drawing.Point(140, 169)
-$emailText.Size = New-Object System.Drawing.Size(590, 24)
+$emailText.Location = New-Object System.Drawing.Point(335, 260)
+$emailText.Size = New-Object System.Drawing.Size(760, 24)
 $emailText.Anchor = "Top, Left, Right"
 
 $messageLabel = New-Object System.Windows.Forms.Label
 $messageLabel.Text = "Mensagem:"
-$messageLabel.Location = New-Object System.Drawing.Point(20, 210)
-$messageLabel.Size = New-Object System.Drawing.Size(120, 22)
+$messageLabel.Location = New-Object System.Drawing.Point(188, 312)
+$messageLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $messageText = New-Object System.Windows.Forms.TextBox
-$messageText.Location = New-Object System.Drawing.Point(140, 207)
-$messageText.Size = New-Object System.Drawing.Size(590, 24)
+$messageText.Location = New-Object System.Drawing.Point(335, 310)
+$messageText.Size = New-Object System.Drawing.Size(760, 24)
 $messageText.Text = "Atualizacao do projeto"
 $messageText.Anchor = "Top, Left, Right"
 
 $currentVersionLabel = New-Object System.Windows.Forms.Label
 $currentVersionLabel.Text = "Versao atual:"
-$currentVersionLabel.Location = New-Object System.Drawing.Point(20, 248)
-$currentVersionLabel.Size = New-Object System.Drawing.Size(120, 22)
+$currentVersionLabel.Location = New-Object System.Drawing.Point(188, 362)
+$currentVersionLabel.Size = New-Object System.Drawing.Size(130, 22)
 
 $currentVersionText = New-Object System.Windows.Forms.TextBox
-$currentVersionText.Location = New-Object System.Drawing.Point(140, 245)
-$currentVersionText.Size = New-Object System.Drawing.Size(590, 24)
+$currentVersionText.Location = New-Object System.Drawing.Point(335, 360)
+$currentVersionText.Size = New-Object System.Drawing.Size(760, 24)
 $currentVersionText.ReadOnly = $true
 $currentVersionText.Anchor = "Top, Left, Right"
 
 $versionLabel = New-Object System.Windows.Forms.Label
 $versionLabel.Text = "Nova versao (opcional):"
-$versionLabel.Location = New-Object System.Drawing.Point(20, 286)
+$versionLabel.Location = New-Object System.Drawing.Point(188, 412)
 $versionLabel.Size = New-Object System.Drawing.Size(145, 22)
 
 $versionText = New-Object System.Windows.Forms.TextBox
-$versionText.Location = New-Object System.Drawing.Point(170, 283)
-$versionText.Size = New-Object System.Drawing.Size(560, 24)
+$versionText.Location = New-Object System.Drawing.Point(335, 410)
+$versionText.Size = New-Object System.Drawing.Size(760, 24)
 $versionText.Anchor = "Top, Left, Right"
 
 $statusBox = New-Object System.Windows.Forms.TextBox
 $statusBox.Multiline = $true
 $statusBox.ReadOnly = $true
 $statusBox.ScrollBars = "Vertical"
-$statusBox.Location = New-Object System.Drawing.Point(20, 323)
-$statusBox.Size = New-Object System.Drawing.Size(890, 227)
+$statusBox.Location = New-Object System.Drawing.Point(188, 462)
+$statusBox.Size = New-Object System.Drawing.Size(910, 160)
 $statusBox.Anchor = "Top, Bottom, Left, Right"
 $statusBox.Font = New-Object System.Drawing.Font("Consolas", 9)
 
 $reviewButton = New-Object System.Windows.Forms.Button
 $reviewButton.Text = "Revisar alteracoes"
-$reviewButton.Location = New-Object System.Drawing.Point(20, 565)
+$reviewButton.Location = New-Object System.Drawing.Point(188, 670)
 $reviewButton.Size = New-Object System.Drawing.Size(150, 32)
 $reviewButton.Anchor = "Bottom, Left"
 
 $filesButton = New-Object System.Windows.Forms.Button
 $filesButton.Text = "Selecionar arquivos"
-$filesButton.Location = New-Object System.Drawing.Point(180, 565)
+$filesButton.Location = New-Object System.Drawing.Point(348, 670)
 $filesButton.Size = New-Object System.Drawing.Size(150, 32)
 $filesButton.Anchor = "Bottom, Left"
 
 $dryRunButton = New-Object System.Windows.Forms.Button
 $dryRunButton.Text = "Simular"
-$dryRunButton.Location = New-Object System.Drawing.Point(340, 565)
+$dryRunButton.Location = New-Object System.Drawing.Point(508, 670)
 $dryRunButton.Size = New-Object System.Drawing.Size(110, 32)
 $dryRunButton.Anchor = "Bottom, Left"
 
 $clearButton = New-Object System.Windows.Forms.Button
 $clearButton.Text = "Limpar logs"
-$clearButton.Location = New-Object System.Drawing.Point(460, 565)
+$clearButton.Location = New-Object System.Drawing.Point(628, 670)
 $clearButton.Size = New-Object System.Drawing.Size(120, 32)
 $clearButton.Anchor = "Bottom, Left"
 
 $toolsButton = New-Object System.Windows.Forms.Button
 $toolsButton.Text = "Ferramentas"
-$toolsButton.Location = New-Object System.Drawing.Point(590, 565)
+$toolsButton.Location = New-Object System.Drawing.Point(758, 670)
 $toolsButton.Size = New-Object System.Drawing.Size(120, 32)
 $toolsButton.Anchor = "Bottom, Right"
 
 $publishButton = New-Object System.Windows.Forms.Button
-$publishButton.Text = "Adicionar e publicar"
-$publishButton.Location = New-Object System.Drawing.Point(760, 565)
-$publishButton.Size = New-Object System.Drawing.Size(150, 32)
+$publishButton.Text = "Subir projeto"
+$publishButton.Location = New-Object System.Drawing.Point(928, 670)
+$publishButton.Size = New-Object System.Drawing.Size(170, 32)
 $publishButton.Anchor = "Bottom, Right"
 
 $form.Controls.AddRange(@(
+    $titleBar, $sidebarPanel,
     $projectLabel, $projectText, $browseButton,
     $remoteLabel, $remoteText,
     $branchLabel, $branchText,
@@ -831,6 +971,110 @@ $form.Controls.AddRange(@(
     $clearButton, $toolsButton, $publishButton
 ))
 
+function Start-WindowDrag {
+    $script:WindowDragPoint = [System.Windows.Forms.Cursor]::Position
+    $script:WindowStartLocation = $form.Location
+}
+
+function Move-WindowDrag {
+    if (-not $script:WindowDragPoint) {
+        return
+    }
+    $cursor = [System.Windows.Forms.Cursor]::Position
+    $form.Location = New-Object System.Drawing.Point(
+        $script:WindowStartLocation.X + $cursor.X - $script:WindowDragPoint.X,
+        $script:WindowStartLocation.Y + $cursor.Y - $script:WindowDragPoint.Y
+    )
+}
+
+function Stop-WindowDrag {
+    $script:WindowDragPoint = $null
+}
+
+foreach ($dragControl in @($titleBar, $titleIcon, $titleLabel)) {
+    $dragControl.Add_MouseDown({ Start-WindowDrag })
+    $dragControl.Add_MouseMove({ Move-WindowDrag })
+    $dragControl.Add_MouseUp({ Stop-WindowDrag })
+}
+
+$titleBar.Add_DoubleClick({
+    if ($form.WindowState -eq "Maximized") {
+        $form.WindowState = "Normal"
+    } else {
+        $form.WindowState = "Maximized"
+    }
+})
+
+$minimizeButton.Add_Click({
+    $form.WindowState = "Minimized"
+})
+
+$maximizeButton.Add_Click({
+    if ($form.WindowState -eq "Maximized") {
+        $form.WindowState = "Normal"
+    } else {
+        $form.WindowState = "Maximized"
+    }
+})
+
+$closeButton.Add_Click({
+    $form.Close()
+})
+
+function Set-AquaGlassStyle {
+    $form.BackColor = [System.Drawing.Color]::FromArgb(6, 24, 38)
+    $form.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+    $form.Opacity = 0.97
+
+    $form.Add_Paint({
+        $rectangle = $form.ClientRectangle
+        $gradient = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+            $rectangle,
+            [System.Drawing.Color]::FromArgb(5, 19, 34),
+            [System.Drawing.Color]::FromArgb(10, 79, 103),
+            [System.Drawing.Drawing2D.LinearGradientMode]::ForwardDiagonal
+        )
+        try {
+            $_.Graphics.FillRectangle($gradient, $rectangle)
+        } finally {
+            $gradient.Dispose()
+        }
+    })
+    $form.Add_Resize({
+        $form.Invalidate()
+    })
+
+    $labelControls = @(
+        $projectLabel, $remoteLabel, $branchLabel, $nameLabel,
+        $emailLabel, $messageLabel, $currentVersionLabel, $versionLabel
+    )
+    foreach ($label in $labelControls) {
+        $label.BackColor = [System.Drawing.Color]::Transparent
+        $label.ForeColor = [System.Drawing.Color]::FromArgb(190, 236, 245)
+        $label.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9)
+    }
+
+    $textControls = @(
+        $projectText, $remoteText, $branchText, $nameText, $emailText,
+        $messageText, $currentVersionText, $versionText
+    )
+    foreach ($textControl in $textControls) {
+        Set-AquaTextFieldStyle -TextBox $textControl
+    }
+
+    Set-AquaTextFieldStyle -TextBox $statusBox -Status
+
+    $secondaryButtons = @(
+        $browseButton, $reviewButton, $filesButton, $dryRunButton,
+        $clearButton, $toolsButton
+    )
+    foreach ($button in $secondaryButtons) {
+        Set-AquaButtonStyle -Button $button
+    }
+
+    Set-AquaButtonStyle -Button $publishButton -Primary
+}
+
 function Add-Status {
     param([string]$Text)
     $statusBox.AppendText($Text.TrimEnd() + [Environment]::NewLine)
@@ -840,6 +1084,7 @@ function Start-AsyncPublish {
     param([pscustomobject]$Data)
 
     $publishButton.Enabled = $false
+    $sidebarUploadButton.Enabled = $false
     $script:PublishJob = Start-Job -ScriptBlock {
         param($ScriptPath, $JsonData)
         $env:GIT_PUBLISHER_CORE_ONLY = "1"
@@ -882,6 +1127,7 @@ function Start-AsyncPublish {
         Remove-Job -Job $script:PublishJob -Force
         $script:PublishJob = $null
         $publishButton.Enabled = $true
+        $sidebarUploadButton.Enabled = $true
     })
     $script:PublishTimer.Start()
 }
@@ -957,25 +1203,45 @@ $currentVersionText.Text = "Selecione um projeto"
 $statusBox.Text = "Selecione a pasta do projeto para comecar."
 
 $toolsMenu = New-Object System.Windows.Forms.ContextMenuStrip
+$toolsMenu.BackColor = [System.Drawing.Color]::FromArgb(10, 47, 64)
+$toolsMenu.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+$toolsMenu.RenderMode = "System"
 $createRepoItem = $toolsMenu.Items.Add("Criar repositorio no GitHub")
 $authItem = $toolsMenu.Items.Add("Autenticar GitHub CLI")
-$toolsMenu.Items.Add("-")
+[void]($toolsMenu.Items.Add("-"))
 $releaseItem = $toolsMenu.Items.Add("Criar tag e Release")
 $historyItem = $toolsMenu.Items.Add("Mostrar status e historico")
-$toolsMenu.Items.Add("-")
+[void]($toolsMenu.Items.Add("-"))
 $createBranchItem = $toolsMenu.Items.Add("Criar branch")
 $switchBranchItem = $toolsMenu.Items.Add("Trocar branch")
 $deleteBranchItem = $toolsMenu.Items.Add("Excluir branch")
-$toolsMenu.Items.Add("-")
+[void]($toolsMenu.Items.Add("-"))
 $saveProfileItem = $toolsMenu.Items.Add("Salvar perfil")
 $loadProfileItem = $toolsMenu.Items.Add("Carregar perfil")
 $suggestMessageItem = $toolsMenu.Items.Add("Sugerir mensagem")
-$toolsMenu.Items.Add("-")
+[void]($toolsMenu.Items.Add("-"))
 $basicFilesItem = $toolsMenu.Items.Add("Criar arquivos basicos")
 $ciItem = $toolsMenu.Items.Add("Criar workflow de CI")
 $lfsItem = $toolsMenu.Items.Add("Configurar Git LFS")
 $backupItem = $toolsMenu.Items.Add("Criar backup")
 $undoItem = $toolsMenu.Items.Add("Desfazer ultimo commit local")
+
+$sidebarSettingsButton.Add_Click({
+    $toolsMenu.Show($sidebarSettingsButton, 0, $sidebarSettingsButton.Height)
+})
+
+$sidebarAboutButton.Add_Click({
+    [System.Windows.Forms.MessageBox]::Show(
+        "Assistente GitHub`n`nPublicacao de projetos com Git e GitHub CLI.",
+        "Sobre",
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Information
+    ) | Out-Null
+})
+
+$sidebarUploadButton.Add_Click({
+    $publishButton.PerformClick()
+})
 
 $toolsButton.Add_Click({
     $toolsMenu.Show($toolsButton, 0, $toolsButton.Height)
@@ -1250,8 +1516,8 @@ $publishButton.Add_Click({
             }
         }
         $confirmation = [System.Windows.Forms.MessageBox]::Show(
-            "Adicionar todas as alteracoes e publicar no GitHub?`n`nConfirme que nao ha senhas, tokens ou chaves privadas.",
-            "Confirmar publicacao",
+            "Subir o projeto para o GitHub?`n`nConfirme que nao ha senhas, tokens ou chaves privadas.",
+            "Confirmar envio",
             [System.Windows.Forms.MessageBoxButtons]::YesNo,
             [System.Windows.Forms.MessageBoxIcon]::Warning
         )
@@ -1275,7 +1541,116 @@ $publishButton.Add_Click({
     } catch {
         Add-Status ("ERRO: " + $_.Exception.Message)
         $publishButton.Enabled = $true
+        $sidebarUploadButton.Enabled = $true
     }
 })
+
+# ==========================================
+# TEMA MODERNO - ASSISTENTE GITHUB
+# ==========================================
+
+$CorFundo       = [System.Drawing.Color]::FromArgb(10, 16, 29)
+$CorPainel      = [System.Drawing.Color]::FromArgb(17, 27, 47)
+$CorCampo       = [System.Drawing.Color]::FromArgb(25, 37, 59)
+$CorBorda       = [System.Drawing.Color]::FromArgb(52, 72, 105)
+$CorAzul        = [System.Drawing.Color]::FromArgb(25, 125, 245)
+$CorAzulHover   = [System.Drawing.Color]::FromArgb(55, 150, 255)
+$CorTexto       = [System.Drawing.Color]::FromArgb(235, 242, 255)
+$CorSecundaria  = [System.Drawing.Color]::FromArgb(150, 170, 200)
+
+$FontePadrao = New-Object System.Drawing.Font(
+    "Segoe UI", 10, [System.Drawing.FontStyle]::Regular
+)
+
+$FonteTitulo = New-Object System.Drawing.Font(
+    "Segoe UI", 15, [System.Drawing.FontStyle]::Bold
+)
+
+function Aplicar-Tema {
+    param(
+        [System.Windows.Forms.Control]$Controle
+    )
+
+    $Controle.Font = $FontePadrao
+
+    if ($Controle -is [System.Windows.Forms.Label]) {
+        $Controle.ForeColor = $CorTexto
+        $Controle.BackColor = [System.Drawing.Color]::Transparent
+    }
+    elseif ($Controle -is [System.Windows.Forms.TextBox]) {
+        $Controle.BackColor = $CorCampo
+        $Controle.ForeColor = $CorTexto
+        $Controle.BorderStyle = "FixedSingle"
+
+        if ($Controle.Multiline) {
+            $Controle.Font = New-Object System.Drawing.Font(
+                "Consolas", 10
+            )
+        }
+    }
+    elseif ($Controle -is [System.Windows.Forms.ComboBox]) {
+        $Controle.BackColor = $CorCampo
+        $Controle.ForeColor = $CorTexto
+        $Controle.FlatStyle = "Flat"
+    }
+    elseif ($Controle -is [System.Windows.Forms.Button]) {
+        $Controle.FlatStyle = "Flat"
+        $Controle.FlatAppearance.BorderSize = 1
+        $Controle.FlatAppearance.BorderColor = $CorBorda
+        $Controle.BackColor = $CorPainel
+        $Controle.ForeColor = $CorTexto
+        $Controle.Cursor = [System.Windows.Forms.Cursors]::Hand
+
+        if ($Controle.Text -match "Subir projeto") {
+            $Controle.BackColor = $CorAzul
+            $Controle.ForeColor = [System.Drawing.Color]::White
+            $Controle.FlatAppearance.BorderSize = 0
+        }
+
+        $Controle.Add_MouseEnter({
+            param($sender, $eventArgs)
+
+            if ($sender.Text -match "Subir projeto") {
+                $sender.BackColor = $CorAzulHover
+            }
+            else {
+                $sender.BackColor = [System.Drawing.Color]::FromArgb(
+                    35, 55, 85
+                )
+            }
+        })
+
+        $Controle.Add_MouseLeave({
+            param($sender, $eventArgs)
+
+            if ($sender.Text -match "Subir projeto") {
+                $sender.BackColor = $CorAzul
+            }
+            else {
+                $sender.BackColor = $CorPainel
+            }
+        })
+    }
+    elseif ($Controle -is [System.Windows.Forms.Panel] -or
+            $Controle -is [System.Windows.Forms.GroupBox]) {
+        $Controle.BackColor = $CorPainel
+        $Controle.ForeColor = $CorTexto
+    }
+    elseif ($Controle -is [System.Windows.Forms.Form]) {
+        $Controle.BackColor = $CorFundo
+        $Controle.ForeColor = $CorTexto
+    }
+
+    foreach ($Filho in $Controle.Controls) {
+        Aplicar-Tema -Controle $Filho
+    }
+}
+
+$form.BackColor = $CorFundo
+$form.ForeColor = $CorTexto
+$form.Font = $FontePadrao
+$form.StartPosition = "CenterScreen"
+
+Aplicar-Tema -Controle $form
 
 [void]$form.ShowDialog()

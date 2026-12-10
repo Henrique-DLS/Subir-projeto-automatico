@@ -18,6 +18,234 @@ function Find-GitHubCliExecutable {
     return $null
 }
 
+function Set-AquaButtonStyle {
+    param(
+        [System.Windows.Forms.Button]$Button,
+        [switch]$Primary
+    )
+
+    $Button.FlatStyle = "Flat"
+    $Button.FlatAppearance.BorderSize = 0
+    $Button.BackColor = [System.Drawing.Color]::FromArgb(15, 62, 80)
+    $Button.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+    $Button.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9)
+    $Button.TextAlign = "MiddleCenter"
+    $Button.UseVisualStyleBackColor = $false
+    $Button.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $Button.Tag = @{
+        Primary = [bool]$Primary
+        Hover = $false
+        Pressed = $false
+        Focused = $false
+    }
+
+    $Button.Add_MouseEnter({
+        $this.Tag.Hover = $true
+        $this.Invalidate()
+    })
+    $Button.Add_MouseLeave({
+        $this.Tag.Hover = $false
+        $this.Invalidate()
+    })
+    $Button.Add_MouseDown({
+        $this.Tag.Pressed = $true
+        $this.Invalidate()
+    })
+    $Button.Add_MouseUp({
+        $this.Tag.Pressed = $false
+        $this.Invalidate()
+    })
+    $Button.Add_GotFocus({
+        $this.Tag.Focused = $true
+        $this.Invalidate()
+    })
+    $Button.Add_LostFocus({
+        $this.Tag.Focused = $false
+        $this.Invalidate()
+    })
+    $Button.Add_EnabledChanged({
+        $this.Invalidate()
+    })
+
+    $Button.Add_Paint({
+        $button = $this
+        $graphics = $_.Graphics
+        $state = $button.Tag
+        $graphics.SmoothingMode = "AntiAlias"
+
+        $bounds = $button.ClientRectangle
+        $bounds.Inflate(-2, -2)
+        $radius = 9
+        $diameter = $radius * 2
+        $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+
+        $path.StartFigure()
+        $path.AddArc($bounds.X, $bounds.Y, $diameter, $diameter, 180, 90)
+        $path.AddArc(
+            $bounds.Right - $diameter,
+            $bounds.Y,
+            $diameter,
+            $diameter,
+            270,
+            90
+        )
+        $path.AddArc(
+            $bounds.Right - $diameter,
+            $bounds.Bottom - $diameter,
+            $diameter,
+            $diameter,
+            0,
+            90
+        )
+        $path.AddArc(
+            $bounds.X,
+            $bounds.Bottom - $diameter,
+            $diameter,
+            $diameter,
+            90,
+            90
+        )
+        $path.CloseFigure()
+
+        if (-not $button.Enabled) {
+            $topColor = [System.Drawing.Color]::FromArgb(31, 61, 72)
+            $bottomColor = [System.Drawing.Color]::FromArgb(24, 49, 61)
+            $textColor = [System.Drawing.Color]::FromArgb(107, 139, 148)
+            $borderColor = [System.Drawing.Color]::FromArgb(58, 92, 101)
+        } elseif ($state.Pressed) {
+            $topColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(12, 116, 139)
+            } else {
+                [System.Drawing.Color]::FromArgb(8, 55, 73)
+            }
+            $bottomColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(9, 82, 104)
+            } else {
+                [System.Drawing.Color]::FromArgb(6, 41, 57)
+            }
+            $textColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(4, 34, 47)
+            } else {
+                [System.Drawing.Color]::FromArgb(208, 244, 249)
+            }
+            $borderColor = [System.Drawing.Color]::FromArgb(98, 225, 238)
+        } elseif ($state.Hover) {
+            $topColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(69, 214, 229)
+            } else {
+                [System.Drawing.Color]::FromArgb(31, 113, 133)
+            }
+            $bottomColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(25, 173, 195)
+            } else {
+                [System.Drawing.Color]::FromArgb(18, 84, 103)
+            }
+            $textColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(3, 29, 42)
+            } else {
+                [System.Drawing.Color]::FromArgb(235, 253, 255)
+            }
+            $borderColor = [System.Drawing.Color]::FromArgb(145, 246, 255)
+        } else {
+            $topColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(52, 199, 216)
+            } else {
+                [System.Drawing.Color]::FromArgb(20, 80, 99)
+            }
+            $bottomColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(18, 147, 171)
+            } else {
+                [System.Drawing.Color]::FromArgb(10, 52, 69)
+            }
+            $textColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(3, 29, 42)
+            } else {
+                [System.Drawing.Color]::FromArgb(220, 248, 255)
+            }
+            $borderColor = if ($state.Primary) {
+                [System.Drawing.Color]::FromArgb(146, 246, 255)
+            } else {
+                [System.Drawing.Color]::FromArgb(87, 210, 224)
+            }
+        }
+
+        $gradient = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+            $bounds,
+            $topColor,
+            $bottomColor,
+            [System.Drawing.Drawing2D.LinearGradientMode]::Vertical
+        )
+        $pen = New-Object System.Drawing.Pen($borderColor, 1)
+        try {
+            $graphics.FillPath($gradient, $path)
+            $graphics.DrawPath($pen, $path)
+            $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor
+                [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor
+                [System.Windows.Forms.TextFormatFlags]::NoPrefix
+            [System.Windows.Forms.TextRenderer]::DrawText(
+                $graphics,
+                $button.Text,
+                $button.Font,
+                $button.ClientRectangle,
+                $textColor,
+                $flags
+            )
+        } finally {
+            $pen.Dispose()
+            $gradient.Dispose()
+            $path.Dispose()
+        }
+    })
+}
+function Set-AquaTextFieldStyle {
+    param(
+        [System.Windows.Forms.TextBox]$TextBox,
+        [switch]$Status
+    )
+
+    if ($Status) {
+        $normalBackColor = [System.Drawing.Color]::FromArgb(7, 31, 45)
+        $focusBackColor = [System.Drawing.Color]::FromArgb(9, 39, 55)
+        $foreColor = [System.Drawing.Color]::FromArgb(196, 242, 247)
+        $font = New-Object System.Drawing.Font("Consolas", 9)
+    } elseif ($TextBox.ReadOnly) {
+        $normalBackColor = [System.Drawing.Color]::FromArgb(12, 42, 55)
+        $focusBackColor = [System.Drawing.Color]::FromArgb(14, 48, 62)
+        $foreColor = [System.Drawing.Color]::FromArgb(198, 239, 247)
+        $font = New-Object System.Drawing.Font("Segoe UI", 9)
+    } else {
+        $normalBackColor = [System.Drawing.Color]::FromArgb(18, 54, 70)
+        $focusBackColor = [System.Drawing.Color]::FromArgb(22, 72, 90)
+        $foreColor = [System.Drawing.Color]::FromArgb(225, 248, 255)
+        $font = New-Object System.Drawing.Font("Segoe UI", 9)
+    }
+
+    $TextBox.BackColor = $normalBackColor
+    $TextBox.ForeColor = $foreColor
+    $TextBox.BorderStyle = "FixedSingle"
+    $TextBox.Font = $font
+    $TextBox.Tag = @{
+        NormalBackColor = $normalBackColor
+        FocusBackColor = $focusBackColor
+    }
+
+    $TextBox.Add_GotFocus({
+        $this.BackColor = $this.Tag.FocusBackColor
+    })
+    $TextBox.Add_LostFocus({
+        $this.BackColor = $this.Tag.NormalBackColor
+    })
+}
+
+function Set-AquaListStyle {
+    param([System.Windows.Forms.CheckedListBox]$List)
+
+    $List.BackColor = [System.Drawing.Color]::FromArgb(7, 31, 45)
+    $List.ForeColor = [System.Drawing.Color]::FromArgb(220, 248, 255)
+    $List.BorderStyle = "FixedSingle"
+    $List.Font = New-Object System.Drawing.Font("Segoe UI", 9)
+}
+
 function Invoke-GitHubCli {
     param(
         [string[]]$Arguments
@@ -79,6 +307,8 @@ function Show-InputBox {
     $textBox.Size = New-Object System.Drawing.Size(410, 24)
     $textBox.Text = $Default
 
+    Set-AquaTextFieldStyle -TextBox $textBox
+
     $okButton = New-Object System.Windows.Forms.Button
     $okButton.Text = "OK"
     $okButton.DialogResult = "OK"
@@ -90,6 +320,9 @@ function Show-InputBox {
     $cancelButton.DialogResult = "Cancel"
     $cancelButton.Location = New-Object System.Drawing.Point(340, 105)
     $cancelButton.Size = New-Object System.Drawing.Size(90, 30)
+
+    Set-AquaButtonStyle -Button $okButton -Primary
+    Set-AquaButtonStyle -Button $cancelButton
 
     $dialog.Controls.AddRange(@($label, $textBox, $okButton, $cancelButton))
     $dialog.AcceptButton = $okButton
@@ -152,6 +385,7 @@ function Show-FileSelectionDialog {
     $list.Size = New-Object System.Drawing.Size(570, 380)
     $list.Anchor = "Top, Bottom, Left, Right"
     $list.CheckOnClick = $true
+    Set-AquaListStyle -List $list
     foreach ($file in $files) {
         [void]$list.Items.Add($file, $true)
     }
@@ -181,6 +415,10 @@ function Show-FileSelectionDialog {
     $okButton.DialogResult = "OK"
     $okButton.Location = New-Object System.Drawing.Point(430, 420)
     $okButton.Size = New-Object System.Drawing.Size(160, 32)
+
+    Set-AquaButtonStyle -Button $selectAll
+    Set-AquaButtonStyle -Button $clearAll
+    Set-AquaButtonStyle -Button $okButton -Primary
 
     $dialog.Controls.AddRange(@($list, $selectAll, $clearAll, $okButton))
     $dialog.AcceptButton = $okButton
