@@ -3,7 +3,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $script:GitPath = $null
 $script:GhPath = $null
-$script:ProjectRoot = $PSScriptRoot
+$script:ProjectRoot = Split-Path $PSScriptRoot -Parent
 $script:VersionFileName = "VERSION"
 $script:SelectedFiles = $null
 
@@ -144,7 +144,7 @@ function Invoke-Git {
     )
 
     if (-not $script:GitPath) {
-        throw "Git nao encontrado. Execute instalar-dependencias.bat primeiro."
+        throw "Git nao encontrado. Execute scripts\instalar-dependencias.bat primeiro."
     }
 
     $previousErrorActionPreference = $ErrorActionPreference
@@ -679,12 +679,25 @@ if ($env:GIT_PUBLISHER_CORE_ONLY -eq "1") {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Assistente GitHub"
-$form.Size = New-Object System.Drawing.Size(1120, 710)
+$form.Size = New-Object System.Drawing.Size(1120, 760)
 $form.StartPosition = "CenterScreen"
-$form.MinimumSize = New-Object System.Drawing.Size(1000, 650)
+$form.MinimumSize = New-Object System.Drawing.Size(900, 700)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $form.FormBorderStyle = "None"
 $form.ControlBox = $false
+
+$bottomActionsPanel = New-Object System.Windows.Forms.FlowLayoutPanel
+$bottomActionsPanel.Dock = "Bottom"
+$bottomActionsPanel.Height = 90
+$bottomActionsPanel.FlowDirection = "LeftToRight"
+$bottomActionsPanel.WrapContents = $true
+$bottomActionsPanel.AutoScroll = $false
+$bottomActionsPanel.BackColor = [System.Drawing.Color]::Transparent
+$bottomActionsPanel.Padding = New-Object System.Windows.Forms.Padding
+$bottomActionsPanel.Padding.Left = 188
+$bottomActionsPanel.Padding.Top = 10
+$bottomActionsPanel.Padding.Right = 20
+$bottomActionsPanel.Padding.Bottom = 10
 
 $titleBar = New-Object System.Windows.Forms.Panel
 $titleBar.Size = New-Object System.Drawing.Size(1120, 36)
@@ -752,76 +765,60 @@ $titleBar.Controls.AddRange(@(
 
 $sidebarPanel = New-Object System.Windows.Forms.Panel
 $sidebarPanel.Location = New-Object System.Drawing.Point(0, 36)
-$sidebarPanel.Size = New-Object System.Drawing.Size(170, 674)
+$sidebarPanel.Size = New-Object System.Drawing.Size(170, 724)
 $sidebarPanel.BackColor = [System.Drawing.Color]::FromArgb(7, 27, 45)
 $sidebarPanel.Anchor = "Top, Bottom, Left"
-
-$sidebarLogo = New-Object System.Windows.Forms.Label
-$sidebarLogo.Text = "GH"
-$sidebarLogo.Location = New-Object System.Drawing.Point(40, 68)
-$sidebarLogo.Size = New-Object System.Drawing.Size(90, 90)
-$sidebarLogo.ForeColor = [System.Drawing.Color]::FromArgb(8, 34, 49)
-$sidebarLogo.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 23)
-$sidebarLogo.TextAlign = "MiddleCenter"
-$sidebarLogo.BackColor = [System.Drawing.Color]::Transparent
-$sidebarLogo.Add_Paint({
-    $graphics = $_.Graphics
-    $graphics.SmoothingMode = "AntiAlias"
-    $rectangle = $this.ClientRectangle
-    $rectangle.Inflate(-4, -4)
-    $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(232, 248, 252))
-    try {
-        $graphics.FillEllipse($brush, $rectangle)
-        $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor
-            [System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor
-            [System.Windows.Forms.TextFormatFlags]::NoPrefix
-        [System.Windows.Forms.TextRenderer]::DrawText(
-            $graphics,
-            $this.Text,
-            $this.Font,
-            $this.ClientRectangle,
-            $this.ForeColor,
-            $flags
-        )
-    } finally {
-        $brush.Dispose()
-    }
+$sidebarArtPath = Join-Path $script:ProjectRoot "assets\sidebar-art-no-buttons.png"
+if (-not (Test-Path -LiteralPath $sidebarArtPath -PathType Leaf)) {
+    throw "Imagem do menu lateral nao encontrada: $sidebarArtPath"
+}
+$sidebarPanel.BackgroundImage = [System.Drawing.Image]::FromFile($sidebarArtPath)
+$sidebarPanel.BackgroundImageLayout = "Zoom"
+$form.Add_FormClosed({
+    $sidebarPanel.BackgroundImage.Dispose()
 })
 
-$sidebarTitle = New-Object System.Windows.Forms.Label
-$sidebarTitle.Text = "Assistente`nGitHub"
-$sidebarTitle.Location = New-Object System.Drawing.Point(15, 175)
-$sidebarTitle.Size = New-Object System.Drawing.Size(140, 56)
-$sidebarTitle.ForeColor = [System.Drawing.Color]::FromArgb(225, 248, 255)
-$sidebarTitle.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 18)
-$sidebarTitle.TextAlign = "MiddleCenter"
-$sidebarTitle.BackColor = [System.Drawing.Color]::Transparent
+$sidebarMenuPanel = New-Object System.Windows.Forms.Panel
+$sidebarMenuPanel.Size = New-Object System.Drawing.Size(130, 212)
+$sidebarMenuPanelLocation = New-Object System.Drawing.Point
+$sidebarMenuPanelLocation.X = 20
+$sidebarMenuPanelLocation.Y = [int]((
+    $sidebarPanel.ClientSize.Height - $sidebarMenuPanel.Height
+) / 2)
+$sidebarMenuPanel.Location = $sidebarMenuPanelLocation
+$sidebarMenuPanel.BackColor = [System.Drawing.Color]::Transparent
 
 $sidebarUploadButton = New-Object System.Windows.Forms.Button
 $sidebarUploadButton.Text = "Subir projeto"
-$sidebarUploadButton.Location = New-Object System.Drawing.Point(20, 250)
+$sidebarUploadButton.Location = New-Object System.Drawing.Point(0, 168)
 $sidebarUploadButton.Size = New-Object System.Drawing.Size(130, 44)
 
 $sidebarProjectButton = New-Object System.Windows.Forms.Button
 $sidebarProjectButton.Text = ">>  Projeto"
-$sidebarProjectButton.Location = New-Object System.Drawing.Point(20, 304)
+$sidebarProjectButton.Location = New-Object System.Drawing.Point(0, 0)
 $sidebarProjectButton.Size = New-Object System.Drawing.Size(130, 44)
 
 $sidebarSettingsButton = New-Object System.Windows.Forms.Button
 $sidebarSettingsButton.Text = "[*]  Configuracoes"
-$sidebarSettingsButton.Location = New-Object System.Drawing.Point(20, 358)
+$sidebarSettingsButton.Location = New-Object System.Drawing.Point(0, 56)
 $sidebarSettingsButton.Size = New-Object System.Drawing.Size(130, 44)
 
 $sidebarAboutButton = New-Object System.Windows.Forms.Button
 $sidebarAboutButton.Text = "[i]  Sobre"
-$sidebarAboutButton.Location = New-Object System.Drawing.Point(20, 412)
+$sidebarAboutButton.Location = New-Object System.Drawing.Point(0, 112)
 $sidebarAboutButton.Size = New-Object System.Drawing.Size(130, 44)
 
-$sidebarPanel.Controls.AddRange(@(
-    $sidebarLogo, $sidebarTitle,
+$sidebarMenuPanel.Controls.AddRange(@(
     $sidebarUploadButton, $sidebarProjectButton,
     $sidebarSettingsButton, $sidebarAboutButton
 ))
+$sidebarPanel.Controls.Add($sidebarMenuPanel)
+
+$sidebarPanel.Add_Resize({
+    $sidebarMenuPanel.Top = [int]((
+        $sidebarPanel.ClientSize.Height - $sidebarMenuPanel.Height
+    ) / 2)
+})
 
 $projectLabel = New-Object System.Windows.Forms.Label
 $projectLabel.Text = "Pasta do projeto:"
@@ -923,39 +920,51 @@ $statusBox.Font = New-Object System.Drawing.Font("Consolas", 9)
 
 $reviewButton = New-Object System.Windows.Forms.Button
 $reviewButton.Text = "Revisar alteracoes"
-$reviewButton.Location = New-Object System.Drawing.Point(188, 670)
+$reviewButton.Location = New-Object System.Drawing.Point(188, 720)
 $reviewButton.Size = New-Object System.Drawing.Size(150, 32)
 $reviewButton.Anchor = "Bottom, Left"
 
 $filesButton = New-Object System.Windows.Forms.Button
 $filesButton.Text = "Selecionar arquivos"
-$filesButton.Location = New-Object System.Drawing.Point(348, 670)
+$filesButton.Location = New-Object System.Drawing.Point(348, 720)
 $filesButton.Size = New-Object System.Drawing.Size(150, 32)
 $filesButton.Anchor = "Bottom, Left"
 
 $dryRunButton = New-Object System.Windows.Forms.Button
 $dryRunButton.Text = "Simular"
-$dryRunButton.Location = New-Object System.Drawing.Point(508, 670)
+$dryRunButton.Location = New-Object System.Drawing.Point(508, 720)
 $dryRunButton.Size = New-Object System.Drawing.Size(110, 32)
 $dryRunButton.Anchor = "Bottom, Left"
 
 $clearButton = New-Object System.Windows.Forms.Button
 $clearButton.Text = "Limpar logs"
-$clearButton.Location = New-Object System.Drawing.Point(628, 670)
+$clearButton.Location = New-Object System.Drawing.Point(628, 720)
 $clearButton.Size = New-Object System.Drawing.Size(120, 32)
 $clearButton.Anchor = "Bottom, Left"
 
 $toolsButton = New-Object System.Windows.Forms.Button
 $toolsButton.Text = "Ferramentas"
-$toolsButton.Location = New-Object System.Drawing.Point(758, 670)
+$toolsButton.Location = New-Object System.Drawing.Point(758, 720)
 $toolsButton.Size = New-Object System.Drawing.Size(120, 32)
 $toolsButton.Anchor = "Bottom, Right"
 
 $publishButton = New-Object System.Windows.Forms.Button
 $publishButton.Text = "Subir projeto"
-$publishButton.Location = New-Object System.Drawing.Point(928, 670)
+$publishButton.Location = New-Object System.Drawing.Point(928, 720)
 $publishButton.Size = New-Object System.Drawing.Size(170, 32)
 $publishButton.Anchor = "Bottom, Right"
+
+foreach ($bottomButton in @(
+    $reviewButton, $filesButton, $dryRunButton,
+    $clearButton, $toolsButton, $publishButton
+)) {
+    $bottomButton.Anchor = "None"
+    $bottomButton.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 10)
+}
+$bottomActionsPanel.Controls.AddRange(@(
+    $reviewButton, $filesButton, $dryRunButton,
+    $clearButton, $toolsButton, $publishButton
+))
 
 $form.Controls.AddRange(@(
     $titleBar, $sidebarPanel,
@@ -967,8 +976,7 @@ $form.Controls.AddRange(@(
     $messageLabel, $messageText,
     $currentVersionLabel, $currentVersionText,
     $versionLabel, $versionText,
-    $statusBox, $reviewButton, $filesButton, $dryRunButton,
-    $clearButton, $toolsButton, $publishButton
+    $statusBox, $bottomActionsPanel
 ))
 
 function Start-WindowDrag {
@@ -981,10 +989,12 @@ function Move-WindowDrag {
         return
     }
     $cursor = [System.Windows.Forms.Cursor]::Position
-    $form.Location = New-Object System.Drawing.Point(
-        $script:WindowStartLocation.X + $cursor.X - $script:WindowDragPoint.X,
-        $script:WindowStartLocation.Y + $cursor.Y - $script:WindowDragPoint.Y
-    )
+    $newLocation = New-Object System.Drawing.Point
+    $newLocation.X = [int]$script:WindowStartLocation.X +
+        [int]$cursor.X - [int]$script:WindowDragPoint.X
+    $newLocation.Y = [int]$script:WindowStartLocation.Y +
+        [int]$cursor.Y - [int]$script:WindowDragPoint.Y
+    $form.Location = $newLocation
 }
 
 function Stop-WindowDrag {
@@ -1188,7 +1198,7 @@ $script:GitPath = Find-GitExecutable
 $script:GhPath = Find-GitHubCliExecutable
 if (-not $script:GitPath) {
     [System.Windows.Forms.MessageBox]::Show(
-        "Git nao encontrado. Execute instalar-dependencias.bat primeiro.",
+        "Git nao encontrado. Execute scripts\instalar-dependencias.bat primeiro.",
         "Git ausente",
         [System.Windows.Forms.MessageBoxButtons]::OK,
         [System.Windows.Forms.MessageBoxIcon]::Error
@@ -1652,5 +1662,6 @@ $form.Font = $FontePadrao
 $form.StartPosition = "CenterScreen"
 
 Aplicar-Tema -Controle $form
+$sidebarMenuPanel.BackColor = [System.Drawing.Color]::Transparent
 
 [void]$form.ShowDialog()

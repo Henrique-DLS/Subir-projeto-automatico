@@ -252,7 +252,7 @@ function Invoke-GitHubCli {
     )
 
     if (-not $script:GhPath) {
-        throw "GitHub CLI nao encontrado. Execute instalar-dependencias.bat."
+        throw "GitHub CLI nao encontrado. Execute scripts\instalar-dependencias.bat."
     }
 
     $previousErrorActionPreference = $ErrorActionPreference
