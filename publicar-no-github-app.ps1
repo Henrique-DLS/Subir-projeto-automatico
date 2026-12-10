@@ -2,8 +2,12 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $script:GitPath = $null
+$script:GhPath = $null
 $script:ProjectRoot = $PSScriptRoot
 $script:VersionFileName = "VERSION"
+$script:SelectedFiles = $null
+
+. (Join-Path $PSScriptRoot "publicar-no-github-avancado.ps1")
 
 $folderPickerSource = @"
 using System;
@@ -573,7 +577,24 @@ function Publish-Project {
         Set-ProjectVersion -VersionInfo $versionInfo -Version $requestedVersion
     }
 
-    [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("add", "-A"))
+    $selectedFiles = $Data.selectedFiles
+    if ($null -ne $selectedFiles) {
+        $head = Invoke-Git -ProjectPath $projectPath -Arguments @("rev-parse", "--verify", "HEAD")
+        if ($head.ExitCode -eq 0) {
+            [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("reset", "--mixed", "HEAD"))
+        } else {
+            [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @(
+                "rm", "--cached", "-r", "-q", "--ignore-unmatch", "."
+            ))
+        }
+        if (@($selectedFiles).Count -gt 0) {
+            [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments (
+                @("add", "--") + @($selectedFiles)
+            ))
+        }
+    } else {
+        [void](Invoke-GitChecked -ProjectPath $projectPath -Arguments @("add", "-A"))
+    }
     if ($requestedVersion) {
         $versionDirectory = Split-Path -Parent $versionInfo.Path
         $versionFile = Split-Path -Leaf $versionInfo.Path
@@ -639,9 +660,26 @@ function Publish-Project {
     }
 }
 
+if ($env:GIT_PUBLISHER_CORE_ONLY -eq "1") {
+    $script:GitPath = Find-GitExecutable
+    if (-not $script:GitPath) {
+        [Console]::Error.WriteLine("Git nao encontrado.")
+        exit 1
+    }
+
+    try {
+        $data = $env:GIT_PUBLISHER_DATA | ConvertFrom-Json
+        Publish-Project $data | ConvertTo-Json -Depth 5 -Compress
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
+    return
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Assistente GitHub"
-$form.Size = New-Object System.Drawing.Size(760, 650)
+$form.Size = New-Object System.Drawing.Size(940, 650)
 $form.StartPosition = "CenterScreen"
 $form.MinimumSize = New-Object System.Drawing.Size(700, 600)
 $form.Font = New-Object System.Drawing.Font("Segoe UI", 9)
@@ -740,7 +778,7 @@ $statusBox.Multiline = $true
 $statusBox.ReadOnly = $true
 $statusBox.ScrollBars = "Vertical"
 $statusBox.Location = New-Object System.Drawing.Point(20, 323)
-$statusBox.Size = New-Object System.Drawing.Size(710, 227)
+$statusBox.Size = New-Object System.Drawing.Size(890, 227)
 $statusBox.Anchor = "Top, Bottom, Left, Right"
 $statusBox.Font = New-Object System.Drawing.Font("Consolas", 9)
 
@@ -750,15 +788,33 @@ $reviewButton.Location = New-Object System.Drawing.Point(20, 565)
 $reviewButton.Size = New-Object System.Drawing.Size(150, 32)
 $reviewButton.Anchor = "Bottom, Left"
 
+$filesButton = New-Object System.Windows.Forms.Button
+$filesButton.Text = "Selecionar arquivos"
+$filesButton.Location = New-Object System.Drawing.Point(180, 565)
+$filesButton.Size = New-Object System.Drawing.Size(150, 32)
+$filesButton.Anchor = "Bottom, Left"
+
+$dryRunButton = New-Object System.Windows.Forms.Button
+$dryRunButton.Text = "Simular"
+$dryRunButton.Location = New-Object System.Drawing.Point(340, 565)
+$dryRunButton.Size = New-Object System.Drawing.Size(110, 32)
+$dryRunButton.Anchor = "Bottom, Left"
+
 $clearButton = New-Object System.Windows.Forms.Button
 $clearButton.Text = "Limpar logs"
-$clearButton.Location = New-Object System.Drawing.Point(250, 565)
-$clearButton.Size = New-Object System.Drawing.Size(150, 32)
+$clearButton.Location = New-Object System.Drawing.Point(460, 565)
+$clearButton.Size = New-Object System.Drawing.Size(120, 32)
 $clearButton.Anchor = "Bottom, Left"
+
+$toolsButton = New-Object System.Windows.Forms.Button
+$toolsButton.Text = "Ferramentas"
+$toolsButton.Location = New-Object System.Drawing.Point(590, 565)
+$toolsButton.Size = New-Object System.Drawing.Size(120, 32)
+$toolsButton.Anchor = "Bottom, Right"
 
 $publishButton = New-Object System.Windows.Forms.Button
 $publishButton.Text = "Adicionar e publicar"
-$publishButton.Location = New-Object System.Drawing.Point(580, 565)
+$publishButton.Location = New-Object System.Drawing.Point(760, 565)
 $publishButton.Size = New-Object System.Drawing.Size(150, 32)
 $publishButton.Anchor = "Bottom, Right"
 
@@ -771,12 +827,82 @@ $form.Controls.AddRange(@(
     $messageLabel, $messageText,
     $currentVersionLabel, $currentVersionText,
     $versionLabel, $versionText,
-    $statusBox, $reviewButton, $clearButton, $publishButton
+    $statusBox, $reviewButton, $filesButton, $dryRunButton,
+    $clearButton, $toolsButton, $publishButton
 ))
 
 function Add-Status {
     param([string]$Text)
     $statusBox.AppendText($Text.TrimEnd() + [Environment]::NewLine)
+}
+
+function Start-AsyncPublish {
+    param([pscustomobject]$Data)
+
+    $publishButton.Enabled = $false
+    $script:PublishJob = Start-Job -ScriptBlock {
+        param($ScriptPath, $JsonData)
+        $env:GIT_PUBLISHER_CORE_ONLY = "1"
+        $env:GIT_PUBLISHER_DATA = $JsonData
+        & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $ScriptPath
+    } -ArgumentList $PSCommandPath, ($Data | ConvertTo-Json -Depth 5 -Compress)
+
+    $script:PublishTimer = New-Object System.Windows.Forms.Timer
+    $script:PublishTimer.Interval = 500
+    $script:PublishTimer.Add_Tick({
+        if ($script:PublishJob.State -notin @("Completed", "Failed", "Stopped")) {
+            return
+        }
+
+        $script:PublishTimer.Stop()
+        $output = @(Receive-Job -Job $script:PublishJob -ErrorAction Continue)
+        $json = $output | Where-Object { $_ -is [string] -and $_.Trim().StartsWith("{") } |
+            Select-Object -Last 1
+
+        if ($json) {
+            try {
+                $result = $json | ConvertFrom-Json
+                if ($result.Version) {
+                    Add-Status "Versao publicada: $($result.Version)"
+                    $updatedVersionInfo = Get-ProjectVersionInfo $projectText.Text.Trim().Trim('"')
+                    $currentVersionText.Text = "$($result.Version) ($($updatedVersionInfo.Source))"
+                }
+                if ($result.Output) {
+                    Add-Status $result.Output
+                }
+                Add-Status "Publicacao concluida com sucesso."
+            } catch {
+                Add-Status ("ERRO: " + $_.Exception.Message)
+            }
+        } else {
+            $errorText = ($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+            Add-Status ("ERRO: " + $(if ($errorText) { $errorText } else { "Falha na publicacao." }))
+        }
+
+        Remove-Job -Job $script:PublishJob -Force
+        $script:PublishJob = $null
+        $publishButton.Enabled = $true
+    })
+    $script:PublishTimer.Start()
+}
+
+function Get-CurrentProjectPath {
+    if ([string]::IsNullOrWhiteSpace($projectText.Text)) {
+        throw "Selecione uma pasta do projeto."
+    }
+    return Resolve-ProjectDirectory $projectText.Text.Trim().Trim('"')
+}
+
+function Get-CurrentProfileData {
+    return [pscustomobject]@{
+        projectPath = $projectText.Text.Trim().Trim('"')
+        remoteUrl = $remoteText.Text.Trim()
+        branch = $branchText.Text.Trim()
+        name = $nameText.Text.Trim()
+        email = $emailText.Text.Trim()
+        message = $messageText.Text.Trim()
+        version = $versionText.Text.Trim()
+    }
 }
 
 function Load-ProjectDetails {
@@ -813,6 +939,7 @@ function Load-ProjectDetails {
 }
 
 $script:GitPath = Find-GitExecutable
+$script:GhPath = Find-GitHubCliExecutable
 if (-not $script:GitPath) {
     [System.Windows.Forms.MessageBox]::Show(
         "Git nao encontrado. Execute instalar-dependencias.bat primeiro.",
@@ -828,6 +955,189 @@ $nameText.Text = $identity.Name
 $emailText.Text = $identity.Email
 $currentVersionText.Text = "Selecione um projeto"
 $statusBox.Text = "Selecione a pasta do projeto para comecar."
+
+$toolsMenu = New-Object System.Windows.Forms.ContextMenuStrip
+$createRepoItem = $toolsMenu.Items.Add("Criar repositorio no GitHub")
+$authItem = $toolsMenu.Items.Add("Autenticar GitHub CLI")
+$toolsMenu.Items.Add("-")
+$releaseItem = $toolsMenu.Items.Add("Criar tag e Release")
+$historyItem = $toolsMenu.Items.Add("Mostrar status e historico")
+$toolsMenu.Items.Add("-")
+$createBranchItem = $toolsMenu.Items.Add("Criar branch")
+$switchBranchItem = $toolsMenu.Items.Add("Trocar branch")
+$deleteBranchItem = $toolsMenu.Items.Add("Excluir branch")
+$toolsMenu.Items.Add("-")
+$saveProfileItem = $toolsMenu.Items.Add("Salvar perfil")
+$loadProfileItem = $toolsMenu.Items.Add("Carregar perfil")
+$suggestMessageItem = $toolsMenu.Items.Add("Sugerir mensagem")
+$toolsMenu.Items.Add("-")
+$basicFilesItem = $toolsMenu.Items.Add("Criar arquivos basicos")
+$ciItem = $toolsMenu.Items.Add("Criar workflow de CI")
+$lfsItem = $toolsMenu.Items.Add("Configurar Git LFS")
+$backupItem = $toolsMenu.Items.Add("Criar backup")
+$undoItem = $toolsMenu.Items.Add("Desfazer ultimo commit local")
+
+$toolsButton.Add_Click({
+    $toolsMenu.Show($toolsButton, 0, $toolsButton.Height)
+})
+
+$createRepoItem.Add_Click({
+    try {
+        $path = Get-CurrentProjectPath
+        $remoteText.Text = New-GitHubRepository $path
+        Add-Status "Repositorio criado no GitHub."
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$authItem.Add_Click({
+    try {
+        Invoke-GitHubAuthentication
+        Add-Status "Autenticacao do GitHub CLI concluida."
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$releaseItem.Add_Click({
+    try {
+        $tag = New-GitHubRelease (Get-CurrentProjectPath)
+        if ($tag) {
+            Add-Status "Release criada: $tag"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$historyItem.Add_Click({
+    try {
+        $path = Get-CurrentProjectPath
+        Add-Status (Get-Review $path)
+        Add-Status ""
+        Add-Status (Get-GitHistory $path)
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$createBranchItem.Add_Click({
+    try {
+        $branch = Invoke-BranchOperation (Get-CurrentProjectPath) "create"
+        if ($branch) {
+            $branchText.Text = $branch
+            Add-Status "Branch criado: $branch"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$switchBranchItem.Add_Click({
+    try {
+        $branch = Invoke-BranchOperation (Get-CurrentProjectPath) "switch"
+        if ($branch) {
+            $branchText.Text = $branch
+            Add-Status "Branch atual: $branch"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$deleteBranchItem.Add_Click({
+    try {
+        $branch = Invoke-BranchOperation (Get-CurrentProjectPath) "delete"
+        if ($branch) {
+            Add-Status "Branch excluido: $branch"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$saveProfileItem.Add_Click({
+    try {
+        Save-ProjectProfile (Get-CurrentProfileData)
+        Add-Status "Perfil salvo."
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$loadProfileItem.Add_Click({
+    try {
+        $profile = Load-ProjectProfile
+        if ($profile) {
+            $projectText.Text = $profile.projectPath
+            $remoteText.Text = $profile.remoteUrl
+            $branchText.Text = $profile.branch
+            $nameText.Text = $profile.name
+            $emailText.Text = $profile.email
+            $messageText.Text = $profile.message
+            $versionText.Text = $profile.version
+            Load-ProjectDetails
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$suggestMessageItem.Add_Click({
+    try {
+        $messageText.Text = Suggest-CommitMessage (Get-CurrentProjectPath)
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$basicFilesItem.Add_Click({
+    try {
+        $created = @(Ensure-BasicProjectFiles (Get-CurrentProjectPath))
+        Add-Status $(if ($created.Count) { "Arquivos criados: $($created -join ', ')" } else { "Arquivos basicos ja existem." })
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$ciItem.Add_Click({
+    try {
+        $workflow = New-CIWorkflow (Get-CurrentProjectPath)
+        Add-Status "Workflow criado: $workflow"
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$lfsItem.Add_Click({
+    try {
+        $pattern = Configure-GitLfs (Get-CurrentProjectPath)
+        if ($pattern) {
+            Add-Status "Git LFS configurado para: $pattern"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$backupItem.Add_Click({
+    try {
+        $backup = New-ProjectBackup (Get-CurrentProjectPath)
+        Add-Status "Backup criado: $backup"
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$undoItem.Add_Click({
+    try {
+        Undo-LastLocalCommit (Get-CurrentProjectPath)
+        Add-Status "Ultimo commit local desfeito; alteracoes mantidas."
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
 
 $browseButton.Add_Click({
     try {
@@ -857,6 +1167,28 @@ $projectText.Add_KeyDown({
 
 $clearButton.Add_Click({
     $statusBox.Clear()
+})
+
+$filesButton.Add_Click({
+    try {
+        $path = Get-CurrentProjectPath
+        $selection = Show-FileSelectionDialog $path
+        if (-not $selection.Cancelled) {
+            $script:SelectedFiles = @($selection.Files)
+            Add-Status "Arquivos selecionados: $($script:SelectedFiles.Count)"
+        }
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
+})
+
+$dryRunButton.Add_Click({
+    $statusBox.Clear()
+    try {
+        Add-Status (Get-DryRunReport (Get-CurrentProjectPath))
+    } catch {
+        Add-Status ("ERRO: " + $_.Exception.Message)
+    }
 })
 
 $reviewButton.Add_Click({
@@ -895,6 +1227,28 @@ $publishButton.Add_Click({
 
         Add-Status "Alteracoes encontradas:"
         Add-Status (Get-Review $projectPath)
+        $sensitiveFiles = if ($null -ne $script:SelectedFiles) {
+            @(Find-SensitiveFiles $projectPath @($script:SelectedFiles))
+        } else {
+            @(Find-SensitiveFiles $projectPath)
+        }
+        if ($sensitiveFiles.Count -gt 0) {
+            $warning = "Arquivos sensiveis detectados:`n"
+            foreach ($item in $sensitiveFiles) {
+                $warning += " - $($item.File) [$($item.Reason)]`n"
+            }
+            $warning += "`nDeseja continuar mesmo assim?"
+            $continueSensitive = [System.Windows.Forms.MessageBox]::Show(
+                $warning,
+                "Arquivos sensiveis",
+                [System.Windows.Forms.MessageBoxButtons]::YesNo,
+                [System.Windows.Forms.MessageBoxIcon]::Warning
+            )
+            if ($continueSensitive -ne [System.Windows.Forms.DialogResult]::Yes) {
+                Add-Status "Operacao cancelada por arquivo sensivel."
+                return
+            }
+        }
         $confirmation = [System.Windows.Forms.MessageBox]::Show(
             "Adicionar todas as alteracoes e publicar no GitHub?`n`nConfirme que nao ha senhas, tokens ou chaves privadas.",
             "Confirmar publicacao",
@@ -907,7 +1261,7 @@ $publishButton.Add_Click({
         }
 
         $publishButton.Enabled = $false
-        $result = Publish-Project ([pscustomobject]@{
+        $data = [pscustomobject]@{
             projectPath = $projectPath
             remoteUrl = $remoteUrl
             branch = $branch
@@ -915,20 +1269,11 @@ $publishButton.Add_Click({
             email = $gitEmail
             message = $commitMessage
             version = $version
-        })
-
-        if ($result.Version) {
-            Add-Status "Versao publicada: $($result.Version)"
-            $updatedVersionInfo = Get-ProjectVersionInfo $projectPath
-            $currentVersionText.Text = "$($result.Version) ($($updatedVersionInfo.Source))"
+            selectedFiles = $script:SelectedFiles
         }
-        if ($result.Output) {
-            Add-Status $result.Output
-        }
-        Add-Status "Publicacao concluida com sucesso."
+        Start-AsyncPublish $data
     } catch {
         Add-Status ("ERRO: " + $_.Exception.Message)
-    } finally {
         $publishButton.Enabled = $true
     }
 })

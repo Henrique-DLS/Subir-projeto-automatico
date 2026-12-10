@@ -6,8 +6,8 @@ echo ==========================================
 echo   Instalador de dependencias para GitHub
 echo ==========================================
 echo.
-echo O unico programa necessario e o Git for Windows.
-echo Ele inclui o Git Credential Manager para autenticacao.
+echo Serao instalados o Git for Windows e o GitHub CLI.
+echo O Git inclui o Credential Manager para autenticacao.
 echo.
 
 where git >nul 2>&1
@@ -41,14 +41,48 @@ echo Abrindo a pagina oficial para instalar manualmente.
 start "" "https://git-scm.com/download/win"
 echo.
 echo Instale o Git for Windows com as opcoes recomendadas e execute
-echo este arquivo novamente. Nenhum outro programa e necessario.
+echo este arquivo novamente.
 goto :finish
 
 :git_ready
 echo Git encontrado:
 git --version
 echo.
+goto :check_gh
 
+:check_gh
+where gh >nul 2>&1
+if not errorlevel 1 goto :gh_ready
+
+where winget >nul 2>&1
+if errorlevel 1 goto :gh_manual
+
+echo Instalando GitHub CLI pelo Gerenciador de Pacotes do Windows...
+winget install --id GitHub.cli --exact --source winget --accept-source-agreements --accept-package-agreements
+if errorlevel 1 goto :gh_manual
+
+if exist "%ProgramFiles%\GitHub CLI\gh.exe" set "PATH=%ProgramFiles%\GitHub CLI;%PATH%"
+if exist "%LocalAppData%\Programs\GitHub CLI\gh.exe" set "PATH=%LocalAppData%\Programs\GitHub CLI;%PATH%"
+where gh >nul 2>&1
+if errorlevel 1 goto :gh_manual
+goto :gh_ready
+
+:gh_manual
+echo.
+echo Nao foi possivel instalar o GitHub CLI automaticamente.
+echo As funcoes de criar repositorio e Release ficarao indisponiveis.
+echo Instale o GitHub CLI manualmente em:
+echo   https://cli.github.com/
+echo.
+goto :check_name
+
+:gh_ready
+echo GitHub CLI encontrado:
+gh --version
+echo.
+goto :check_name
+
+:check_name
 git config --global user.name >nul 2>&1
 if errorlevel 1 goto :configure_name
 goto :check_email
@@ -72,8 +106,9 @@ if errorlevel 1 goto :config_error
 
 :success
 echo.
-echo Preparacao concluida. O Git Credential Manager cuidara do login
+echo Preparacao concluida. O Git Credential Manager cuidara da autenticacao
 echo quando voce enviar o projeto ao GitHub.
+echo Use a opcao "Autenticar GitHub CLI" no app para criar repositorios e Releases.
 echo Se o nome ou email foram deixados em branco, configure-os depois com:
 echo   git config --global user.name "Seu nome"
 echo   git config --global user.email "seu-email"
